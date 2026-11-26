@@ -15,6 +15,8 @@
 #define PIN_MOSI 9 // GPIO 9, xiao d10
 #define PIN_NSS 41 // radio chip select
 
+#define ROLE_TX 1
+
 static void print_bin8(uint8_t x)
 {
     for (int i = 7; i >= 0; i--)
@@ -53,9 +55,7 @@ void app_main(void)
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
     };
-    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO)); // what is DMA?
-
-    // // gpio_set_pull_mode(PIN_MISO, GPIO_PULLDOWN_ONLY);
+    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO)); 
 
     spi_device_interface_config_t dev = {
         .clock_speed_hz = 1 * 1000 * 1000, // 1 mhz
@@ -82,6 +82,12 @@ void app_main(void)
     // int64_t elapsed = esp_timer_get_time() - t0;
     ESP_ERROR_CHECK(radio_wait_ready(10000));
 
+    if (ROLE_TX == 1){
+
+    } else {
+        
+    }
+
 
     sx1262_cmd_get_device_errors(radio);
     sx1262_cmd_clear_device_errors(radio);
@@ -93,14 +99,12 @@ void app_main(void)
 
     sx1262_cmd_get_device_errors(radio);
 
-    // reading the sync word
+    uint8_t read_register_rx[2]; // read 2 bytes
 
-    uint8_t copy_rx_len = 2;
-    uint8_t read_register_rx[copy_rx_len];
-
-    uint16_t sync_word_addr_start = 0x0740;
+    uint16_t sync_word_addr_start = 0x0740; // reading the sync word
     sx1262_cmd_read_register(radio, sync_word_addr_start, read_register_rx, sizeof(read_register_rx));
 
+    
     sx1262_cmd_set_standby(radio);
     
     sx1262_cmd_get_device_errors(radio);
@@ -155,5 +159,5 @@ void app_main(void)
     sx1262_cmd_get_status(radio);
 
     sx1262_cmd_get_device_errors(radio);
-
+    
 }

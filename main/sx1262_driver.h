@@ -18,6 +18,7 @@
 #define SET_DIO3_AS_TCXO_CTRL 0x97
 #define CALIBRATE 0x89
 #define READ_REGISTER 0x1D
+#define WRITE_REGISTER 0x0D
 #define SET_STANDBY 0x80
 #define SET_PACKET_TYPE 0x8A
 #define SET_RF_FREQUENCY 0x86
@@ -27,8 +28,14 @@
 #define SET_MODULATION_PARAMS 0x8B
 #define SET_PACKET_PARAMS 0x8C
 #define SET_DIO2_AS_RF_SWITCH_CTRL 0x9D
+#define WRITE_BUFFER 0x0E
+#define SET_BUFFER_BASE_ADDRESS 0x8F
+#define SET_DIO_IRQ_PARAMS 0x08
+#define GET_IRQ_STATUS 0x12
+#define CLEAR_IRQ_STATUS 0x02
+#define SET_TX 0x83
 
-#define TCXO_TIMETOUT_US 5000 // tcxo
+#define TCXO_TIMETOUT_US 5000
 
 esp_err_t radio_wait_ready(int32_t timeout);
 
@@ -53,6 +60,8 @@ void sx1262_cmd_calibrate(spi_device_handle_t radio);
 
 esp_err_t sx1262_cmd_read_register(spi_device_handle_t radio, uint16_t register_addr,  uint8_t *rx, size_t rx_len);
 
+esp_err_t sx1262_cmd_write_register(spi_device_handle_t radio, uint16_t register_addr, const uint8_t *data, size_t tx_len);
+
 void sx1262_cmd_set_standby(spi_device_handle_t radio);
 
 void sx1262_cmd_set_packet_type(spi_device_handle_t radio);
@@ -70,3 +79,10 @@ void sx1262_cmd_set_modulation_params(spi_device_handle_t radio, uint8_t spread_
 void sx1262_cmd_set_packet_params(spi_device_handle_t radio, uint16_t preamble_length, uint8_t header_type, uint8_t payload_length, uint8_t crc_type, uint8_t invert_iq);
 
 void sx1262_cmd_set_dio2_as_rf_switch_ctrl(spi_device_handle_t radio);
+
+esp_err_t sx1262_cmd_write_buffer(spi_device_handle_t radio, uint8_t start_offset, const uint8_t* data, size_t length);
+esp_err_t sx1262_cmd_set_buffer_base_address(spi_device_handle_t radio, uint8_t tx_base_address, uint8_t rx_base_address);
+esp_err_t sx1262_cmd_dio_irq_params(spi_device_handle_t radio, uint16_t irq_mask, uint16_t dio1_mask, uint16_t dio2_mask, uint16_t dio3_mask);
+esp_err_t sx1262_cmd_set_tx(spi_device_handle_t radio, uint32_t timeout_ms);
+esp_err_t sx1262_cmd_get_irq_status(spi_device_handle_t radio, uint16_t* irq_status_out);
+esp_err_t sx1262_cmd_clear_irq_status(spi_device_handle_t radio, uint16_t clear_irq_param);

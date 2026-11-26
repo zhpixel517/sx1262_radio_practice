@@ -13,6 +13,8 @@
 #include "freertos/projdefs.h"
 #include "freertos/task.h"
 
+#define READ_REGISTER_HEADER_LEN 4  // see table 13.2.2
+#define WRITE_REGISTER_HEADER_LEN 3 // see table 13.2.1
 
 #include "sx1262_driver.h"
 
@@ -50,13 +52,17 @@ esp_err_t send_command(spi_device_handle_t device_handle,
     ESP_ERROR_CHECK(radio_wait_ready(timeout)); // always wait for ready before sending
     ESP_ERROR_CHECK(spi_device_transmit(device_handle, &transaction));
 
-    for (int i = 0; i < tx_len; i++)
+    if (rx != NULL) // result array can be optional i guess
     {
-        printf("tx ");
-        printf("%02X", tx[i]);
-        printf("   rx ");
-        printf("%02X", rx[i]);
-        printf("\n");
+
+        for (int i = 0; i < tx_len; i++)
+        {
+            printf("tx ");
+            printf("%02X", tx[i]);
+            printf("   rx ");
+            printf("%02X", rx[i]);
+            printf("\n");
+        }
     }
 
     printf("\n");
@@ -119,23 +125,51 @@ esp_err_t sx1262_cmd_read_register(spi_device_handle_t radio, uint16_t register_
     uint8_t addr_high = (register_addr >> 8) & 0xFF;
     uint8_t addr_low = register_addr & 0xFF;
 
-    // start reading from 4 because this function returns the data after a bunch of status bytes.
+    // start reading the results from the spi  transaction from bit 4 because this function on the sx1262
+    // returns the data after a bunch of status bytes.
     // 13.2.2
 
-    uint8_t tx[rx_len + 4];
+    uint8_t tx[rx_len + READ_REGISTER_HEADER_LEN];
     tx[0] = READ_REGISTER; // only send the starting address once
     tx[1] = addr_high;
     tx[2] = addr_low;
-    for (size_t i = 3; i < rx_len + 1; i++) { tx[i] = NO_OP; } // fill the rest of the buffer with NO_OP up to rx_len + 1 (plus 1 instead of plus 4 because 3 were already filled)
-    uint8_t rx_temp[rx_len + 4];
+    for (size_t i = WRITE_REGISTER_HEADER_LEN; i < sizeof(tx); i++)
+    {
+        tx[i] = NO_OP;
+    } // fill everything after opcode + address with NO_OP
+    uint8_t rx_temp[rx_len + READ_REGISTER_HEADER_LEN];
 
     esp_err_t if_err = send_command(radio, "ReadRegister", tx, sizeof(tx), rx_temp, 10000);
 
     // dest, source, len
-    memcpy(rx, &rx_temp[4], rx_len); // notice the index 4 here!
+    if (if_err == ESP_OK)
+    {
+        memcpy(rx, &rx_temp[4], rx_len);
+    } // notice the index 4 here!
 
     return if_err;
+}
 
+esp_err_t sx1262_cmd_write_register(spi_device_handle_t radio, uint16_t register_addr, const uint8_t *data, size_t tx_len)
+{
+
+    printf("Write register 0x%04X\n", register_addr);
+    uint8_t addr_high = (register_addr >> 8) & 0xFF;
+    uint8_t addr_low = register_addr & 0xFF;
+
+    // I am going to construct tx manually here and insert what the user passed in after the opcode + address.
+    // the opcode + address for this write register function will always be 3, same as read_register.
+    uint8_t write_tx[WRITE_REGISTER_HEADER_LEN + tx_len];
+    write_tx[0] = WRITE_REGISTER;
+    write_tx[1] = addr_high;
+    write_tx[2] = addr_low;
+
+    // dest, source, len
+    memcpy(&write_tx[WRITE_REGISTER_HEADER_LEN], data, tx_len);
+
+    esp_err_t if_err = send_command(radio, "WriteRegister", write_tx, sizeof(write_tx), NULL, 10000);
+
+    return if_err;
 }
 
 void sx1262_cmd_set_standby(spi_device_handle_t radio)
@@ -253,4 +287,101 @@ void sx1262_cmd_set_dio2_as_rf_switch_ctrl(spi_device_handle_t radio)
     uint8_t rx[2] = {0x00, 0x00};
 
     ESP_ERROR_CHECK(send_command(radio, "set dio2 as rf switch ctrl", tx, sizeof(tx), rx, 10000));
+}
+
+esp_err_t sx1262_cmd_write_buffer(spi_device_handle_t radio, uint8_t start_offset, const uint8_t *data, size_t length)
+{
+    if (length > 255)
+        return ESP_ERR_INVALID_SIZE;
+
+    size_t spi_transaction_len = 2 + length; // opcode, start offset, then data. see table 13-26
+
+    uint8_t tx[spi_transaction_len];
+    tx[0] = WRITE_BUFFER;
+    tx[1] = start_offset;
+
+    // dest, source, len
+    // start copying at index 2
+    memcpy(&tx[2], data, length);
+    esp_err_t if_err = send_command(radio, "write buffer", tx, sizeof(tx), NULL, 10000);
+    return if_err;
+}
+
+// set the irq register bit masks which control which bit flags will be raised in case of an interrupt. 
+// it's good practice to have irq_mask and the spare dio mask the same. 
+// in my case, I am using dio3 and dio2 for different things, so irq_mask should equal dio1_mask
+esp_err_t sx1262_cmd_dio_irq_params(spi_device_handle_t radio, uint16_t irq_mask, uint16_t dio1_mask, uint16_t dio2_mask, uint16_t dio3_mask)
+{
+    uint8_t irq_mask_high = (irq_mask >> 8) & 0xFF;
+    uint8_t irq_mask_low = irq_mask & 0xFF;
+
+    uint8_t dio1_mask_high = (dio1_mask >> 8) & 0xFF;
+    uint8_t dio1_mask_low = dio1_mask & 0xFF;
+
+    uint8_t dio2_mask_high = (dio2_mask >> 8) & 0xFF;
+    uint8_t dio2_mask_low = dio2_mask & 0xFF;
+
+    uint8_t dio3_mask_high = (dio3_mask >> 8) & 0xFF;
+    uint8_t dio3_mask_low = dio3_mask & 0xFF;
+
+    uint8_t tx[9] = {SET_DIO_IRQ_PARAMS, irq_mask_high, irq_mask_low, dio1_mask_high, dio1_mask_low, dio2_mask_high, dio2_mask_low, dio3_mask_high, dio3_mask_low};
+
+    esp_err_t if_err = send_command(radio, "set dio irq params", tx, sizeof(tx), NULL, 10000);
+    return if_err;
+}
+
+// set the data buffer base address, init to 0x00 by default
+// see 7.4
+esp_err_t sx1262_cmd_set_buffer_base_address(spi_device_handle_t radio, uint8_t tx_base_address, uint8_t rx_base_address)
+{
+
+    uint8_t tx[3] = {SET_BUFFER_BASE_ADDRESS, tx_base_address, rx_base_address};
+
+    esp_err_t if_err = send_command(radio, "set default buffer base address", tx, sizeof(tx), NULL, 10000);
+    return if_err;
+}
+
+esp_err_t sx1262_cmd_set_tx(spi_device_handle_t radio, uint32_t timeout_ms) {
+    // table 13-6 and 13-7
+    // ticks = ms x 64
+    // we send number of ticks over spi as the duration
+
+    uint32_t delay_ticks = timeout_ms * 64;
+    uint8_t delay_ticks_high = (delay_ticks >> 16) & 0xFF;
+    uint8_t delay_ticks_mid = (delay_ticks >> 8) & 0xFF;
+    uint8_t delay_ticks_low = delay_ticks & 0xFF;
+
+    uint8_t tx[4] = {SET_TX, delay_ticks_high, delay_ticks_mid, delay_ticks_low};
+
+    esp_err_t if_err = send_command(radio, "set tx", tx, sizeof(tx), NULL, 10000);
+    return if_err;
+
+}
+
+// will return the value of the irq register
+esp_err_t sx1262_cmd_get_irq_status(spi_device_handle_t radio, uint16_t* irq_status_out) {
+
+    uint8_t tx[4] = {GET_IRQ_STATUS, NO_OP, NO_OP, NO_OP};
+    uint8_t rx[4];
+
+    esp_err_t if_err = send_command(radio, "get irq status", tx, sizeof(tx), rx, 10000);
+    if (if_err != ESP_OK) return if_err;
+
+    *irq_status_out = (rx[2] << 8) | rx[3];
+    return if_err;
+}
+
+// from manual:
+/* "This function clears an IRQ flag in the IRQ register by setting to 1 the bit of ClearIrqParam corresponding to the same
+position as the IRQ flag to be cleared. As an example, if bit 0 of ClearIrqParam is set to 1 then IRQ flag at bit 0 of IRQ register
+is cleared."*/
+esp_err_t sx1262_cmd_clear_irq_status(spi_device_handle_t radio, uint16_t clear_irq_param) {
+
+    uint8_t clear_irq_param_high = (clear_irq_param >> 8) & 0xFF;
+    uint8_t clear_irq_param_low = (clear_irq_param) & 0xFF;
+
+    uint8_t tx[3] = {CLEAR_IRQ_STATUS, clear_irq_param_high, clear_irq_param_low};
+
+    esp_err_t if_err = send_command(radio, "clear irq status", tx, sizeof(tx), NULL, 10000);
+    return if_err;
 }
