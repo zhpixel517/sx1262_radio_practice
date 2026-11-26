@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <string.h>
 #include <stdio.h>
 #include "driver/gpio.h"
 #include "esp_err.h"
@@ -45,7 +46,6 @@ static void gpio_init(void)
     gpio_set_direction(PIN_BUSY, GPIO_MODE_INPUT);
 }
 
-
 void app_main(void)
 {
     spi_bus_config_t bus = {
@@ -55,7 +55,7 @@ void app_main(void)
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
     };
-    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO)); 
+    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO));
 
     spi_device_interface_config_t dev = {
         .clock_speed_hz = 1 * 1000 * 1000, // 1 mhz
@@ -82,13 +82,6 @@ void app_main(void)
     // int64_t elapsed = esp_timer_get_time() - t0;
     ESP_ERROR_CHECK(radio_wait_ready(10000));
 
-    if (ROLE_TX == 1){
-
-    } else {
-        
-    }
-
-
     sx1262_cmd_get_device_errors(radio);
     sx1262_cmd_clear_device_errors(radio);
 
@@ -104,60 +97,86 @@ void app_main(void)
     uint16_t sync_word_addr_start = 0x0740; // reading the sync word
     sx1262_cmd_read_register(radio, sync_word_addr_start, read_register_rx, sizeof(read_register_rx));
 
-    
-    sx1262_cmd_set_standby(radio);
-    
     sx1262_cmd_get_device_errors(radio);
 
-    sx1262_cmd_set_packet_type(radio);
-
+    sx1262_cmd_set_packet_type(radio); // I hardcoded this to always set to LoRa
 
     uint64_t frequency_mhz = 915; // * 1000 * 1000;
     sx1262_cmd_set_rf_frequency(radio, frequency_mhz);
-    
+
     sx1262_cmd_get_device_errors(radio);
 
     sx1262_cmd_calibrate_image(radio);
-    
+
     uint8_t paDutyCycle = 0x02;
     uint8_t hpMax = 0x02;
     sx1262_cmd_pa_config(radio, paDutyCycle, hpMax);
 
-    uint8_t power = 0x00;
-    uint8_t rampTime = 0x04;
-    sx1262_cmd_set_tx_params(radio, power, rampTime);
-
-    
-
-    sx1262_cmd_get_device_errors(radio);
-
-
-
-    // SF: 7 (short airtime, quick feedback)
-    // BW: 125 khz
-    // CR: 4/5 (good starting point)
-    // LDRO: off for now
-    uint8_t spread_factor = 0x07;
-    uint8_t bandwidth = 0x04;
-    uint8_t coding_rate = 0x01;
-    uint8_t low_data_rate_optimize_enabled = 0x00;
-
-    sx1262_cmd_set_modulation_params(radio, spread_factor, bandwidth, coding_rate, low_data_rate_optimize_enabled);
-
-
-    uint16_t preamble_length = 12;
-    uint8_t header_type = 0x00; // explicit, because we have variable length packets that we send on lora
-    uint8_t payload_length = 255;
-    uint8_t crc_type = 0x1; // on
-    uint8_t invert_iq = 0x00; // standard
-
-    sx1262_cmd_set_packet_params(radio, preamble_length, header_type, payload_length, crc_type, invert_iq);
-
-    
-    sx1262_cmd_set_dio2_as_rf_switch_ctrl(radio);
-    
     sx1262_cmd_get_status(radio);
 
     sx1262_cmd_get_device_errors(radio);
-    
+
+    if (ROLE_TX == 1)
+    {
+        uint8_t power = 0x00;
+        uint8_t rampTime = 0x04;
+        sx1262_cmd_set_tx_params(radio, power, rampTime);
+
+        sx1262_cmd_get_device_errors(radio);
+
+        // SF: 7 (short airtime, quick feedback)
+        // BW: 125 khz
+        // CR: 4/5 (good starting point)
+        // LDRO: off for now
+        uint8_t spread_factor = 0x07;
+        uint8_t bandwidth = 0x04;
+        uint8_t coding_rate = 0x01;
+        uint8_t low_data_rate_optimize_enabled = 0x00;
+
+        sx1262_cmd_set_modulation_params(radio, spread_factor, bandwidth, coding_rate, low_data_rate_optimize_enabled);
+
+
+        char *msg = "hello world!";
+
+        uint16_t preamble_length = 12; // ! why?
+        uint8_t header_type = 0x00;    // explicit, because we have variable length packets that we send on lora
+        uint8_t payload_length = strlen(msg); //! payload length must actually equal the length of the string you send. 
+        uint8_t crc_type = 0x1;   // on // ! why?
+        uint8_t invert_iq = 0x00; // standard // ! why?
+
+        sx1262_cmd_set_packet_params(radio, preamble_length, header_type, payload_length, crc_type, invert_iq);
+
+        sx1262_cmd_set_dio2_as_rf_switch_ctrl(radio);
+
+        ESP_ERROR_CHECK(sx1262_cmd_set_buffer_base_address(radio, 0x00, 0x00));
+
+        ESP_ERROR_CHECK(sx1262_cmd_write_buffer(radio, 0, (const uint8_t *)msg, strlen(msg)));
+
+        ESP_ERROR_CHECK(sx1262_cmd_clear_irq_status(radio, IRQ_ALL));
+
+        // dio2 and dio3 are being used
+        ESP_ERROR_CHECK(sx1262_cmd_set_dio_irq_params(radio, IRQ_ALL, IRQ_ALL, 0, 0));
+
+        ESP_ERROR_CHECK(sx1262_cmd_set_standby(radio, 1)); // start up the TCXO Crystal
+        // sx1262_cmd_set_dio3_as_tcxo_ctrl doesn't actually power up TCXO, just configures it for when we need it
+        // it takes 5ms to power up
+        // I had this command higher up in this file and after running another command it stopped using TCXO.
+
+        ESP_ERROR_CHECK(sx1262_cmd_set_tx(radio, 100));
+
+        int64_t t0 = esp_timer_get_time();
+        uint16_t irq_status = 0;
+        while (irq_status == 0)
+        {
+            // loop breaks when irq status is no longer zero, meaning something happened.
+            ESP_ERROR_CHECK(sx1262_cmd_get_irq_status(radio, &irq_status));
+            // printf("IRQ STATUS CHANGED: 0x%X\n", irq_status);
+        }
+
+        int64_t elapsed = esp_timer_get_time() - t0;
+        printf("Tx Transmission time was: %lldus\n", elapsed);
+    }
+    else
+    {
+    }
 }
