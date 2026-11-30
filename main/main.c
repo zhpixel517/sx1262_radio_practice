@@ -18,7 +18,7 @@
 #define PIN_NSS 41 // radio chip select
 #define RF_SW 38   // RF switch. sx1262 is half duplex. set to high to connect antenna to receiver?
 
-#define ROLE_TX 1
+#define ROLE_TX 0
 
 static void print_bin8(uint8_t x)
 {
@@ -119,7 +119,7 @@ void app_main(void)
 
     sx1262_cmd_get_device_errors(radio);
 
-    if (ROLE_TX == 0)
+    if (ROLE_TX == 1)
     {
         uint8_t power = 0x00;
         uint8_t rampTime = 0x04;
@@ -236,16 +236,20 @@ void app_main(void)
                     ESP_ERROR_CHECK(sx1262_cmd_get_rx_buffer_status(radio, rx_buffer_status));
 
                     uint8_t start_offset = rx_buffer_status[2];
-                    // uint8_t rx_payload_length = rx_buffer_status[1];
-                    uint8_t data[payload_length];
-                    ESP_ERROR_CHECK(sx1262_cmd_read_buffer(radio, start_offset, data, payload_length));
-                    for (uint8_t i = 0; i <= payload_length; i++)
+                    uint8_t rx_payload_length = rx_buffer_status[1];
+                    uint8_t data[rx_payload_length]; // I once set this to 255, and it came back full of junk data.
+                    ESP_ERROR_CHECK(sx1262_cmd_read_buffer(radio, start_offset, data, rx_payload_length));
+                    for (uint8_t i = 0; i <= rx_payload_length; i++)
                     {
-                        print_bin8(data[i]);
+                        printf("%c", data[i]);
                     }
+                    printf("\n");
                     ESP_ERROR_CHECK(sx1262_cmd_clear_irq_status(radio, IRQ_ALL));
+                        // uint32_t continous_mode = 0xFFFFFF;
+                        // ESP_ERROR_CHECK(sx1262_cmd_set_rx(radio, continous_mode));
                 } else {
                     printf("CRC error!\n");
+                    ESP_ERROR_CHECK(sx1262_cmd_clear_irq_status(radio, IRQ_ALL));
                 }
             }
         }

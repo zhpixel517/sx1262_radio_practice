@@ -16,7 +16,7 @@
 #define READ_REGISTER_HEADER_LEN 4  // see table 13.2.2
 #define WRITE_REGISTER_HEADER_LEN 3 // see table 13.2.1
 
-#define VERBOSE 1
+#define VERBOSE 0 // !
 
 #include "sx1262_driver.h"
 
@@ -33,7 +33,7 @@ esp_err_t radio_wait_ready(int32_t timeout)
         }
     }
 
-    printf("BUSY low after %lld us\n", esp_timer_get_time() - t0);
+    if (VERBOSE) printf("BUSY low after %lld us\n", esp_timer_get_time() - t0);
     return ESP_OK;
 }
 
@@ -393,7 +393,7 @@ esp_err_t sx1262_cmd_clear_irq_status(spi_device_handle_t radio, uint16_t clear_
 
 esp_err_t sx1262_cmd_set_rx(spi_device_handle_t radio, uint32_t timeout_ms) {
 
-    uint32_t timeout_ticks = timeout_ms * 64;
+    uint32_t timeout_ticks = 0xFFFFFF; // set to continuous mode// todo: change later !timeout_ms * 64;
     uint8_t timeout_high = (timeout_ticks >> 16) & 0xFF;
     uint8_t timeout_mid = (timeout_ticks >> 8) & 0xFF;
     uint8_t timeout_low = timeout_ticks & 0xFF;
