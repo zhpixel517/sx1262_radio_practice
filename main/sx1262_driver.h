@@ -34,6 +34,10 @@
 #define GET_IRQ_STATUS 0x12
 #define CLEAR_IRQ_STATUS 0x02
 #define SET_TX 0x83
+#define SET_RX 0x82
+#define GET_RX_BUFFER_STATUS 0x13
+#define READ_BUFFER 0x1E
+#define GET_PACKET_STATUS 0x14
 
 // IRQ Status Bits
 #define IRQ_TX_DONE (1 << 0)
@@ -95,9 +99,14 @@ void sx1262_cmd_set_packet_params(spi_device_handle_t radio, uint16_t preamble_l
 
 void sx1262_cmd_set_dio2_as_rf_switch_ctrl(spi_device_handle_t radio);
 
-esp_err_t sx1262_cmd_write_buffer(spi_device_handle_t radio, uint8_t start_offset, const uint8_t* data, size_t length);
+esp_err_t sx1262_cmd_write_buffer(spi_device_handle_t radio, uint8_t start_offset, uint8_t* data, size_t length);
 esp_err_t sx1262_cmd_set_buffer_base_address(spi_device_handle_t radio, uint8_t tx_base_address, uint8_t rx_base_address);
 esp_err_t sx1262_cmd_set_dio_irq_params(spi_device_handle_t radio, uint16_t irq_mask, uint16_t dio1_mask, uint16_t dio2_mask, uint16_t dio3_mask);
 esp_err_t sx1262_cmd_set_tx(spi_device_handle_t radio, uint32_t timeout_ms);
 esp_err_t sx1262_cmd_get_irq_status(spi_device_handle_t radio, uint16_t* irq_status_out);
 esp_err_t sx1262_cmd_clear_irq_status(spi_device_handle_t radio, uint16_t clear_irq_param);
+
+esp_err_t sx1262_cmd_set_rx(spi_device_handle_t radio, uint32_t timeout_ms);
+esp_err_t sx1262_cmd_get_rx_buffer_status(spi_device_handle_t radio, uint8_t *rx);
+esp_err_t sx1262_cmd_read_buffer(spi_device_handle_t radio, uint8_t start_offset, uint8_t *data, size_t rx_len);
+esp_err_t sx1262_cmd_get_packet_status(spi_device_handle_t radio, uint8_t* rx);

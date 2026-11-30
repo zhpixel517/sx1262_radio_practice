@@ -9,12 +9,14 @@
 #include "freertos/projdefs.h"
 #include "freertos/task.h"
 
+#include "hal/gpio_types.h"
 #include "sx1262_driver.h"
 
 #define PIN_SCK 7  // GPIO 7, xiao d8
 #define PIN_MISO 8 // GPIO 8, xiao d9
 #define PIN_MOSI 9 // GPIO 9, xiao d10
 #define PIN_NSS 41 // radio chip select
+#define RF_SW 38   // RF switch. sx1262 is half duplex. set to high to connect antenna to receiver?
 
 #define ROLE_TX 1
 
@@ -44,6 +46,7 @@ static void gpio_init(void)
     // };
     gpio_set_direction(PIN_RESET, GPIO_MODE_OUTPUT);
     gpio_set_direction(PIN_BUSY, GPIO_MODE_INPUT);
+    gpio_set_direction(RF_SW, GPIO_MODE_OUTPUT);
 }
 
 void app_main(void)
@@ -116,7 +119,7 @@ void app_main(void)
 
     sx1262_cmd_get_device_errors(radio);
 
-    if (ROLE_TX == 1)
+    if (ROLE_TX == 0)
     {
         uint8_t power = 0x00;
         uint8_t rampTime = 0x04;
@@ -135,14 +138,12 @@ void app_main(void)
 
         sx1262_cmd_set_modulation_params(radio, spread_factor, bandwidth, coding_rate, low_data_rate_optimize_enabled);
 
-
         char *msg = "hello world!";
-
-        uint16_t preamble_length = 12; // ! why?
-        uint8_t header_type = 0x00;    // explicit, because we have variable length packets that we send on lora
-        uint8_t payload_length = strlen(msg); //! payload length must actually equal the length of the string you send. 
-        uint8_t crc_type = 0x1;   // on // ! why?
-        uint8_t invert_iq = 0x00; // standard // ! why?
+        uint16_t preamble_length = 12;        // default repeating pattern at start of every packet. minimum recommended for sf5/6.
+        uint8_t header_type = 0x00;           // explicit, because we have variable length packets that we send on lora
+        uint8_t payload_length = strlen(msg); //! payload length must actually equal the length of the string you send.
+        uint8_t crc_type = 0x1;               // on. adds 16-bit checksum to each packet to watch out for corrupted bytes
+        uint8_t invert_iq = 0x00;             // standard. makes signal only readable by receivers that are also set to standard.
 
         sx1262_cmd_set_packet_params(radio, preamble_length, header_type, payload_length, crc_type, invert_iq);
 
@@ -150,7 +151,7 @@ void app_main(void)
 
         ESP_ERROR_CHECK(sx1262_cmd_set_buffer_base_address(radio, 0x00, 0x00));
 
-        ESP_ERROR_CHECK(sx1262_cmd_write_buffer(radio, 0, (const uint8_t *)msg, strlen(msg)));
+        ESP_ERROR_CHECK(sx1262_cmd_write_buffer(radio, 0, (uint8_t *)msg, strlen(msg)));
 
         ESP_ERROR_CHECK(sx1262_cmd_clear_irq_status(radio, IRQ_ALL));
 
@@ -162,21 +163,91 @@ void app_main(void)
         // it takes 5ms to power up
         // I had this command higher up in this file and after running another command it stopped using TCXO.
 
-        ESP_ERROR_CHECK(sx1262_cmd_set_tx(radio, 100));
+        while(1) {
+            // for testing, will continuously transmit
+            ESP_ERROR_CHECK(sx1262_cmd_set_tx(radio, 100));
 
-        int64_t t0 = esp_timer_get_time();
-        uint16_t irq_status = 0;
-        while (irq_status == 0)
-        {
-            // loop breaks when irq status is no longer zero, meaning something happened.
-            ESP_ERROR_CHECK(sx1262_cmd_get_irq_status(radio, &irq_status));
-            // printf("IRQ STATUS CHANGED: 0x%X\n", irq_status);
+            int64_t t0 = esp_timer_get_time();
+            uint16_t irq_status = 0;
+            while (irq_status == 0)
+            {
+                // loop breaks when irq status is no longer zero, meaning something happened.
+                ESP_ERROR_CHECK(sx1262_cmd_get_irq_status(radio, &irq_status));
+                // printf("IRQ STATUS CHANGED: 0x%X\n", irq_status);
+            }
+
+            int64_t elapsed = esp_timer_get_time() - t0;
+            printf("Tx Transmission time was: %lldus\n", elapsed);
+            vTaskDelay(pdMS_TO_TICKS(1000)); // 1s
+
         }
-
-        int64_t elapsed = esp_timer_get_time() - t0;
-        printf("Tx Transmission time was: %lldus\n", elapsed);
+        
     }
-    else
+    else // rx
     {
+        sx1262_cmd_set_dio2_as_rf_switch_ctrl(radio);
+
+        ESP_ERROR_CHECK(sx1262_cmd_set_buffer_base_address(radio, 0x00, 0x00));
+
+        // SF: 7 (short airtime, quick feedback)
+        // BW: 125 khz
+        // CR: 4/5 (good starting point)
+        // LDRO: off for now
+        uint8_t spread_factor = 0x07;
+        uint8_t bandwidth = 0x04;
+        uint8_t coding_rate = 0x01;
+        uint8_t low_data_rate_optimize_enabled = 0x00;
+
+        sx1262_cmd_set_modulation_params(radio, spread_factor, bandwidth, coding_rate, low_data_rate_optimize_enabled);
+
+        // same as tx
+        uint16_t preamble_length = 12; // default repeating pattern at start of every packet. minimum recommended for sf5/6.
+        uint8_t header_type = 0x00;    // explicit, because we have variable length packets that we send on lora
+        uint8_t payload_length = 255;  //! for rx, the payload length is the max packet size to accept.
+        uint8_t crc_type = 0x1;        // on. adds 16-bit checksum to each packet to watch out for corrupted bytes
+        uint8_t invert_iq = 0x00;      // standard. makes signal only readable by receivers that are also set to standard.
+
+        sx1262_cmd_set_packet_params(radio, preamble_length, header_type, payload_length, crc_type, invert_iq);
+
+        ESP_ERROR_CHECK(sx1262_cmd_set_dio_irq_params(radio, IRQ_ALL, IRQ_ALL, 0, 0));
+
+        uint32_t continous_mode = 0xFFFFFF;
+        ESP_ERROR_CHECK(sx1262_cmd_set_rx(radio, continous_mode));
+
+        // continously receive, check, and print
+
+        while (1)
+        {
+            uint16_t rx_irq_status = 0;
+            while (rx_irq_status == 0)
+            {
+                // loop breaks when irq status is no longer zero, meaning something happened.
+                ESP_ERROR_CHECK(sx1262_cmd_get_irq_status(radio, &rx_irq_status));
+            }
+            if ((rx_irq_status & IRQ_RX_DONE) != 0)
+            {
+                printf("A packet was recieved\n");
+                // irq rx done means that a packet was received, but CRC could be bad, so always check CRC
+                if (((rx_irq_status & IRQ_CRC_ERR) >> 6) != 1) // crc err in irq register is position 6, isolate it 
+                {
+                    // no irc error
+                    // ! packet data is written to the buffer even when CRC fails
+                    uint8_t rx_buffer_status[3];
+                    ESP_ERROR_CHECK(sx1262_cmd_get_rx_buffer_status(radio, rx_buffer_status));
+
+                    uint8_t start_offset = rx_buffer_status[2];
+                    // uint8_t rx_payload_length = rx_buffer_status[1];
+                    uint8_t data[payload_length];
+                    ESP_ERROR_CHECK(sx1262_cmd_read_buffer(radio, start_offset, data, payload_length));
+                    for (uint8_t i = 0; i <= payload_length; i++)
+                    {
+                        print_bin8(data[i]);
+                    }
+                    ESP_ERROR_CHECK(sx1262_cmd_clear_irq_status(radio, IRQ_ALL));
+                } else {
+                    printf("CRC error!\n");
+                }
+            }
+        }
     }
 }

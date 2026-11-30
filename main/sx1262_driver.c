@@ -294,7 +294,7 @@ void sx1262_cmd_set_dio2_as_rf_switch_ctrl(spi_device_handle_t radio)
     ESP_ERROR_CHECK(send_command(radio, "set dio2 as rf switch ctrl", tx, sizeof(tx), rx, 10000));
 }
 
-esp_err_t sx1262_cmd_write_buffer(spi_device_handle_t radio, uint8_t start_offset, const uint8_t *data, size_t length)
+esp_err_t sx1262_cmd_write_buffer(spi_device_handle_t radio, uint8_t start_offset, uint8_t *data, size_t length)
 {
     if (length > 255)
         return ESP_ERR_INVALID_SIZE;
@@ -351,8 +351,6 @@ esp_err_t sx1262_cmd_set_tx(spi_device_handle_t radio, uint32_t timeout_ms) {
     // ticks = ms x 64
     // we send number of ticks over spi as the duration
 
-    
-
     uint32_t timeout_ticks = timeout_ms * 64;
     uint8_t timeout_ticks_high = (timeout_ticks >> 16) & 0xFF;
     uint8_t timeout_ticks_mid = (timeout_ticks >> 8) & 0xFF;
@@ -391,4 +389,67 @@ esp_err_t sx1262_cmd_clear_irq_status(spi_device_handle_t radio, uint16_t clear_
 
     esp_err_t if_err = send_command(radio, "clear irq status", tx, sizeof(tx), NULL, 10000);
     return if_err;
+}
+
+esp_err_t sx1262_cmd_set_rx(spi_device_handle_t radio, uint32_t timeout_ms) {
+
+    uint32_t timeout_ticks = timeout_ms * 64;
+    uint8_t timeout_high = (timeout_ticks >> 16) & 0xFF;
+    uint8_t timeout_mid = (timeout_ticks >> 8) & 0xFF;
+    uint8_t timeout_low = timeout_ticks & 0xFF;
+
+    uint8_t tx[4] = {SET_RX, timeout_high, timeout_mid, timeout_low};
+
+    esp_err_t if_err = send_command(radio, "set rx", tx, sizeof(tx), NULL, 10000);
+    return if_err;
+}
+
+// return length of the last received packet and the address of the first byte received
+esp_err_t sx1262_cmd_get_rx_buffer_status(spi_device_handle_t radio, uint8_t* rx) {
+    //13.5.2
+
+    uint8_t tx[4] = {GET_RX_BUFFER_STATUS, NO_OP, NO_OP, NO_OP};
+    uint8_t rx_temp[4];
+
+    esp_err_t if_err = send_command(radio,"get rx buffer status", tx, sizeof(tx), rx_temp, 10000);
+
+    if (if_err == ESP_OK) {
+        memcpy(rx, &rx_temp[1], 3); // leave out byte 0 from the rx, begin at index 1  - table 13-78
+    }
+
+    return if_err;
+
+}
+
+esp_err_t sx1262_cmd_read_buffer(spi_device_handle_t radio, uint8_t start_offset, uint8_t *data, size_t rx_len) {
+    // 13.2.4
+
+    uint8_t tx[2 + rx_len]; // 2 + because opcode and offset
+    tx[0] = READ_BUFFER;
+    tx[1] = start_offset;
+    // start at position 2 for this tx
+    for (size_t i = 2; i < sizeof(tx); i++)
+    {
+        tx[i] = NO_OP;
+    } // fill everything after opcode + address with NO_OP
+
+    uint8_t rx_temp[rx_len];
+
+    esp_err_t if_err = send_command(radio, "ReadBuffer", tx, sizeof(tx), rx_temp, 10000);
+
+    // dest, source, len
+    if (if_err == ESP_OK)
+    {
+        memcpy(data, &rx_temp[3], rx_len);
+    } // data to host for this spi transaction starts at index 3
+
+    return if_err;
+}
+
+esp_err_t sx1262_cmd_get_packet_status(spi_device_handle_t radio, uint8_t* rx) {
+    uint8_t tx[5] = {GET_PACKET_STATUS, NO_OP, NO_OP, NO_OP, NO_OP};
+
+    esp_err_t if_err = send_command(radio, "Get packet status", tx, sizeof(tx), rx, 10000);
+    return if_err;
+
 }
