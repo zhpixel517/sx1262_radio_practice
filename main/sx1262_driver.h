@@ -38,6 +38,7 @@
 #define GET_RX_BUFFER_STATUS 0x13
 #define READ_BUFFER 0x1E
 #define GET_PACKET_STATUS 0x14
+#define GET_RSSI_INST 0x15
 
 // IRQ Status Bits
 #define IRQ_TX_DONE (1 << 0)
@@ -83,7 +84,7 @@ esp_err_t sx1262_cmd_write_register(spi_device_handle_t radio, uint16_t register
 
 esp_err_t sx1262_cmd_set_standby(spi_device_handle_t radio, uint8_t standby_config);
 
-void sx1262_cmd_set_packet_type(spi_device_handle_t radio);
+void sx1262_cmd_set_packet_type(spi_device_handle_t radio, uint8_t type);
 
 void sx1262_cmd_set_rf_frequency(spi_device_handle_t radio, uint64_t frequency_mhz);
 
@@ -110,3 +111,28 @@ esp_err_t sx1262_cmd_set_rx(spi_device_handle_t radio, uint32_t timeout_ms);
 esp_err_t sx1262_cmd_get_rx_buffer_status(spi_device_handle_t radio, uint8_t *rx);
 esp_err_t sx1262_cmd_read_buffer(spi_device_handle_t radio, uint8_t start_offset, uint8_t *data, size_t rx_len);
 esp_err_t sx1262_cmd_get_packet_status(spi_device_handle_t radio, uint8_t* rx);
+esp_err_t sx1262_cmd_get_rssi_inst(spi_device_handle_t radio, int8_t* rssi_inst);
+
+double estimate_airtime_ms(); // ? 
+
+// TODO: need helpful comments on each
+struct sx1262_config_t {
+    uint8_t tcxo_voltage;
+    uint8_t standby_config;
+    uint64_t frequency_mhz;
+
+    uint8_t pa_duty_cycle;
+    uint8_t hp_max;
+
+    // SetTxParams
+    int8_t power;
+    uint8_t ramp_time;
+
+    // Modulation params
+    uint8_t spread_factor; 
+    uint8_t bandwidth; 
+    uint8_t coding_rate;
+    uint8_t low_data_rate_optimize_enabled;
+};
+
+// esp_err_t sx1262_init(sx1262_config_t config);

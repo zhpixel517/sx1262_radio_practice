@@ -16,7 +16,7 @@
 #define READ_REGISTER_HEADER_LEN 4  // see table 13.2.2
 #define WRITE_REGISTER_HEADER_LEN 3 // see table 13.2.1
 
-#define VERBOSE 0 // !
+#define VERBOSE 0
 
 #include "sx1262_driver.h"
 
@@ -186,10 +186,10 @@ esp_err_t sx1262_cmd_set_standby(spi_device_handle_t radio, uint8_t standby_conf
     return if_err;
 }
 
-void sx1262_cmd_set_packet_type(spi_device_handle_t radio)
+void sx1262_cmd_set_packet_type(spi_device_handle_t radio, uint8_t type)
 {
     // set packet type
-    uint8_t tx[2] = {SET_PACKET_TYPE, 0x01}; // 0x01 means LoRa, see table 13-38
+    uint8_t tx[2] = {SET_PACKET_TYPE, type}; // 0x01 means LoRa, see table 13-38
     uint8_t rx[2] = {0x00, 0x00};
 
     ESP_ERROR_CHECK(send_command(radio, "set packet type", tx, sizeof(tx), rx, 10000));
@@ -312,9 +312,12 @@ esp_err_t sx1262_cmd_write_buffer(spi_device_handle_t radio, uint8_t start_offse
     return if_err;
 }
 
-// set the irq register bit masks which control which bit flags will be raised in case of an interrupt. 
-// it's good practice to have irq_mask and the spare dio mask the same. 
-// in my case, I am using dio3 and dio2 for different things, so irq_mask should equal dio1_mask
+// set the irq register bit masks 
+// the irqmask controls which bits are even recorded at all.
+// I have left the dio2 and dio3 mask options avaiable, but I will not use those for the received packet interrupt, they are both being used. 
+// Dio1 will take care of this. setting the dio1_mask will control which bit flags will actually cause dio1 to be raised high.
+
+// dio1 will be raised if an event is triggered where its flag is set in irqMask AND dioxMask
 esp_err_t sx1262_cmd_set_dio_irq_params(spi_device_handle_t radio, uint16_t irq_mask, uint16_t dio1_mask, uint16_t dio2_mask, uint16_t dio3_mask)
 {
     uint8_t irq_mask_high = (irq_mask >> 8) & 0xFF;
@@ -452,4 +455,18 @@ esp_err_t sx1262_cmd_get_packet_status(spi_device_handle_t radio, uint8_t* rx) {
     esp_err_t if_err = send_command(radio, "Get packet status", tx, sizeof(tx), rx, 10000);
     return if_err;
 
+}
+
+esp_err_t sx1262_cmd_get_rssi_inst(spi_device_handle_t radio,  int8_t* rssi_inst) {
+    uint8_t tx[3] = {GET_RSSI_INST, NO_OP, NO_OP};
+    uint8_t rx_temp[3];
+
+    esp_err_t if_err = send_command(radio, "Get instant RSSI", tx, sizeof(tx), rx_temp, 10000);
+
+     if (if_err == ESP_OK)
+    {
+        int8_t signal_power_dbm = -(rx_temp[2])/2;
+        *rssi_inst = signal_power_dbm;
+    } // data to host for this spi transaction starts at index 3
+    return if_err;
 }
