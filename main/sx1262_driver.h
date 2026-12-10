@@ -113,10 +113,13 @@ esp_err_t sx1262_cmd_read_buffer(spi_device_handle_t radio, uint8_t start_offset
 esp_err_t sx1262_cmd_get_packet_status(spi_device_handle_t radio, uint8_t* rx);
 esp_err_t sx1262_cmd_get_rssi_inst(spi_device_handle_t radio, int8_t* rssi_inst);
 
-double estimate_airtime_ms(); // ? 
+double estimate_airtime_ms(uint8_t sf, uint8_t bw, uint8_t crc_activated, uint8_t explicit_header, uint8_t n_symbols);
 
 // TODO: need helpful comments on each
 struct sx1262_config_t {
+    uint32_t frequency; // still haven't decided on hz or mhz here. 
+    int8_t tx_power_dbm;
+
     uint8_t tcxo_voltage;
     uint8_t standby_config;
     uint64_t frequency_mhz;

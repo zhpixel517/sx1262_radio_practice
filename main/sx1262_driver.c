@@ -470,3 +470,8 @@ esp_err_t sx1262_cmd_get_rssi_inst(spi_device_handle_t radio,  int8_t* rssi_inst
     } // data to host for this spi transaction starts at index 3
     return if_err;
 }
+
+double estimate_airtime_ms(uint8_t sf, uint8_t bw, uint8_t crc_activated, uint8_t explicit_header, uint8_t n_symbols) {
+    // is this even necessary? 
+    // it's a nice to have for setting the tx timeout depending on these settings
+}
